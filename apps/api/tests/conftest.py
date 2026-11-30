@@ -66,10 +66,8 @@ def reset_shared_state(monkeypatch):
 
     # One app object serves every test now: a lifespan test would otherwise leave its Redis and
     # Supabase mocks on app.state for whichever test runs next.
-    # Plain assignment, not monkeypatch: pytest 9 records every attribute on a Starlette State as
-    # "absent" (it lives in State._state, not __dict__), so undo is delattr. A test that patches the
-    # same name again (the many "503 when supabase unavailable" tests) then deletes it twice and
-    # errors at teardown with KeyError. Every test re-runs this assignment first, so nothing leaks.
+    # Plain assignment, not monkeypatch: undoing a monkeypatch of an attribute that did not exist
+    # yet means delattr, which raises KeyError in teardown when a test or lifespan got there first.
     api_main.app.state.redis = None
     api_main.app.state.supabase = None
 
