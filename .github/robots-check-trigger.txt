@@ -1,0 +1,3 @@
+run 1
+base=https://ihsanmadani.gov.my
+path=/inisiatif/
