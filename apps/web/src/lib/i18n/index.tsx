@@ -608,7 +608,7 @@ const MS: Translations = {
   'landing.features.warung.title': 'Warung Watch',
   'landing.features.warung.desc':
     'Semak status sesak & harga warung berhampiran secara masa nyata, disumbang orang ramai.',
-  'landing.features.api.title': 'API Pembangun',
+  'landing.features.api.title': 'Developer',
   'landing.features.api.desc':
     'Strim SSE terus ke aplikasi anda — dokumentasi lengkap, kunci API percuma untuk mula.',
   'landing.domains.title': 'Domain Pengetahuan',
@@ -1954,7 +1954,7 @@ const EN: Translations = {
   'landing.features.warung.title': 'Warung Watch',
   'landing.features.warung.desc':
     'Real-time, crowd-reported busyness & price status for nearby warungs.',
-  'landing.features.api.title': 'Developer API',
+  'landing.features.api.title': 'Developer',
   'landing.features.api.desc':
     'SSE streaming straight into your app — full docs, free API key to start.',
   'landing.domains.title': 'Knowledge Domains',
@@ -3295,7 +3295,7 @@ const ZH: Translations = {
   'landing.features.voice.desc': '说出您的问题，内置语音识别功能。',
   'landing.features.warung.title': 'Warung Watch 排队观察',
   'landing.features.warung.desc': '实时众包报告附近小吃摊的拥挤程度与价格。',
-  'landing.features.api.title': '开发者 API',
+  'landing.features.api.title': '开发者',
   'landing.features.api.desc': 'SSE 流直接接入您的应用 — 完整文档，免费 API 密钥即可开始。',
   'landing.domains.title': '知识领域',
   'landing.trust.title': '直接对接官方机构',
