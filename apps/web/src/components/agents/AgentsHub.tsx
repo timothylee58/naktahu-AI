@@ -17,18 +17,24 @@ import {
   LifeBuoy,
   Lock,
   Plane,
+  Search,
+  ShieldAlert,
   Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { useI18n } from '@/lib/i18n';
 import { createClient } from '@/lib/supabase/client';
 import { fetchWithAuth } from '@/lib/auth-headers';
 import { API_BASE } from '@/lib/api-base';
+import { creditCostLabel, filterAgents, type CategoryFilter } from '@/lib/agent-hub';
 import {
+  AGENT_CATEGORIES,
   WIRED_AGENTS,
+  agentCategoryKey,
   agentDescKey,
   agentPlanKey,
   agentTitleKey,
@@ -38,6 +44,7 @@ import {
 interface BackendAgentInfo {
   plan_required: string;
   accessible: boolean;
+  credit_cost: number;
 }
 
 /** Per-agent icon + accent tile. Slugs match lib/agents.ts / the API registry. */
@@ -82,6 +89,10 @@ const AGENT_VISUALS: Record<string, { icon: LucideIcon; tile: string }> = {
     icon: FileSignature,
     tile: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-300',
   },
+  'scam-check': {
+    icon: ShieldAlert,
+    tile: 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-300',
+  },
   'deadline-monitor': {
     icon: CalendarClock,
     tile: 'bg-orange-50 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300',
@@ -112,16 +123,26 @@ export function AgentsHub() {
   // GET /api/v1/agents computes `accessible` server-side from the actual
   // signed-in user's plan via plan_satisfies(), not a frontend guess.
   const [backendAgents, setBackendAgents] = useState<Record<string, BackendAgentInfo> | null>(null);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<CategoryFilter>('all');
+  const visibleAgents = useMemo(
+    () => filterAgents(WIRED_AGENTS, { query, category, t }),
+    [query, category, t],
+  );
 
   useEffect(() => {
     let active = true;
     fetchWithAuth(supabase, `${API_BASE}/api/v1/agents`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: Array<{ name: string; plan_required: string; accessible: boolean }> | null) => {
+      .then((data: Array<{ name: string; plan_required: string; accessible: boolean; credit_cost: number }> | null) => {
         if (!active || !data) return;
         const map: Record<string, BackendAgentInfo> = {};
         for (const a of data) {
-          map[a.name] = { plan_required: a.plan_required, accessible: a.accessible };
+          map[a.name] = {
+            plan_required: a.plan_required,
+            accessible: a.accessible,
+            credit_cost: a.credit_cost,
+          };
         }
         setBackendAgents(map);
       })
@@ -155,13 +176,59 @@ export function AgentsHub() {
           </p>
         </motion.div>
 
+        <div className="mb-6 flex flex-col gap-3">
+          <div className="relative max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('agents.hub.search_placeholder')}
+              aria-label={t('agents.hub.search_label')}
+              className="pl-9"
+            />
+          </div>
+          <div role="group" aria-label={t('agents.hub.filter_label')} className="flex flex-wrap gap-2">
+            {(['all', ...AGENT_CATEGORIES] as CategoryFilter[]).map((c) => {
+              const active = category === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setCategory(c)}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors locale-nowrap ${
+                    active
+                      ? 'border-nk-official bg-nk-official text-white'
+                      : 'border-zinc-200 text-zinc-600 hover:border-zinc-300 dark:border-white/10 dark:text-zinc-300 dark:hover:border-white/20'
+                  }`}
+                >
+                  {c === 'all' ? t('agents.category.all') : t(agentCategoryKey(c))}
+                </button>
+              );
+            })}
+          </div>
+          <p role="status" aria-live="polite" className="text-xs text-zinc-500 dark:text-zinc-400">
+            {t('agents.hub.result_count').replace('{n}', String(visibleAgents.length))}
+          </p>
+        </div>
+
+        {visibleAgents.length === 0 && (
+          <p className="rounded-2xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-white/15 dark:text-zinc-400">
+            {t('agents.hub.empty')}
+          </p>
+        )}
+
         <motion.div
           variants={container}
           initial="hidden"
           animate="show"
           className="grid gap-4 sm:grid-cols-2"
         >
-          {WIRED_AGENTS.map((agent) => {
+          {visibleAgents.map((agent) => {
             const visual = AGENT_VISUALS[agent.slug] ?? {
               icon: Sparkles,
               tile: 'bg-zinc-100 text-zinc-600 dark:bg-white/10 dark:text-zinc-300',
@@ -175,6 +242,7 @@ export function AgentsHub() {
               ? t(agentPlanKey((backendInfo.plan_required as AgentPlanKey) || agent.planKey))
               : t(agentPlanKey(agent.planKey));
             const locked = backendInfo ? !backendInfo.accessible : false;
+            const cost = backendInfo ? creditCostLabel(backendInfo.credit_cost) : null;
 
             const cardInner = (
               <Card
@@ -203,6 +271,11 @@ export function AgentsHub() {
                   <CardDescription className="leading-relaxed dark:text-zinc-400">
                     {t(agentDescKey(agent.slug))}
                   </CardDescription>
+                  {cost && (
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                      {t(cost.key).replace('{n}', String(cost.count))}
+                    </span>
+                  )}
                   {locked ? (
                     <span className="mt-auto inline-flex items-center gap-1 pt-1 text-sm font-semibold text-nk-official-dim dark:text-nk-official locale-nowrap">
                       {t('agents.hub.upgrade_cta')}
