@@ -490,7 +490,7 @@ const MS: Translations = {
   'share.disclaimer': 'Dikongsi daripada NakTahu AI. Sahkan maklumat penting dengan sumber rasmi.',
 
   /* ── developer API ── */
-  'nav.developer': 'API',
+  'nav.developer': 'Developer',
   'developer.title': 'API Pembangun',
   'developer.subtitle': 'Jana kunci API, pantau penggunaan, dan embed widget NakTahu di laman anda.',
   'developer.sign_in': 'Daftar masuk untuk mengurus kunci API.',
@@ -1839,7 +1839,7 @@ const EN: Translations = {
   'share.disclaimer': 'Shared from NakTahu AI. Verify important information against official sources.',
 
   /* ── developer API ── */
-  'nav.developer': 'API',
+  'nav.developer': 'Developer',
   'developer.title': 'Developer API',
   'developer.subtitle': 'Generate API keys, monitor usage, and embed the NakTahu widget on your site.',
   'developer.sign_in': 'Sign in to manage API keys.',
@@ -3184,7 +3184,7 @@ const ZH: Translations = {
   'share.disclaimer': '来自 NakTahu AI 的分享内容。重要信息请以官方来源为准。',
 
   /* ── developer API ── */
-  'nav.developer': 'API',
+  'nav.developer': '开发者',
   'developer.title': '开发者 API',
   'developer.subtitle': '生成 API 密钥、监控使用量，并在您的网站嵌入 NakTahu 组件。',
   'developer.sign_in': '登录以管理 API 密钥。',
