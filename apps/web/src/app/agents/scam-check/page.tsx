@@ -135,7 +135,16 @@ function ScamCheckPage() {
             rows={6}
             maxLength={MAX_INPUT_CHARS}
             value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
+            disabled={loading}
+            // A verdict only describes the exact text that was checked: any edit
+            // drops the stale result (and error) so the banner can never sit next
+            // to a different message. The field is locked while a check is in
+            // flight for the same reason — the response can't outlive an edit.
+            onChange={(e) => {
+              setInputText(e.target.value);
+              setResult(null);
+              setError(null);
+            }}
             placeholder={t('agents.scam-check.field.placeholder')}
             aria-describedby="scam-input-hint"
           />
