@@ -62,7 +62,7 @@ type CodeTab = 'curl' | 'python' | 'typescript';
 
 function CodeExamples({ apiBase, apiKeyPlaceholder }: { apiBase: string; apiKeyPlaceholder: string }) {
   const [tab, setTab] = useState<CodeTab>('curl');
-  const base = apiBase || 'https://naktahu-ai-production.up.railway.app';
+  const base = apiBase || 'https://naktahu-api-sg.onrender.com';
 
   const examples: Record<CodeTab, string> = {
     curl: `curl -X POST ${base}/api/v1/public/query \\

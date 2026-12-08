@@ -35,7 +35,7 @@ NakTahu AI is a Malaysian-focused AI answer engine that returns cited answers fr
 ### DevOps
 - GitHub Actions for CI (typecheck, build, pytest)
 - Netlify deployment for web
-- Railway deployment for API
+- Render deployment for API
 
 ## How code is organized
 ### Backend flow (`apps/api/app`)

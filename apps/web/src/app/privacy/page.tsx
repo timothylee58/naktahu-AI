@@ -131,7 +131,7 @@ const SECTIONS: readonly LegalSection[] = [
                 <tr><td>Sentry</td><td>Error monitoring</td></tr>
                 <tr><td>Weights &amp; Biases</td><td>Model experiment tracking</td></tr>
                 <tr><td>Netlify</td><td>Frontend hosting</td></tr>
-                <tr><td>Railway</td><td>Backend API hosting</td></tr>
+                <tr><td>Render</td><td>Backend API hosting</td></tr>
                 <tr><td>Stripe</td><td>Payments for subscriptions and credit packs</td></tr>
                 <tr><td>HitPay</td><td>Payments for credit packs (FPX / DuitNow)</td></tr>
               </tbody>
