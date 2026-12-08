@@ -105,7 +105,7 @@ app = FastAPI(
 
 # naktahu.my is the primary domain; naktahu.netlify.app stays in the
 # default so the old URL keeps working until it's deliberately retired.
-# Railway's CORS_ORIGINS env var is the source of truth in production; this
+# CORS_ORIGINS on the API host (Render) is the source of truth in production; this
 # default only applies when it is unset.
 _cors_origins_raw = os.environ.get(
     "CORS_ORIGINS",

@@ -27,8 +27,8 @@ infra/supabase/migrations/   Numbered SQL migrations 001–016 (NOT auto-applied
 .github/workflows/ci.yml     typecheck → build-web, pytest, eval-gate
 ```
 
-**Deploy targets:** Netlify (web), Railway (api + redis), Supabase cloud.
-(Older docs may say Vercel/Render — Netlify/Railway is current reality; `railway.toml` and the Netlify CI checks are the proof.)
+**Deploy targets:** Netlify (web), Render (api), Supabase cloud. Redis via Upstash or Render add-on as configured in production.
+(Older docs may still mention Railway/Vercel — Netlify + Render is current production; `netlify.toml` `NEXT_PUBLIC_API_URL` and the Netlify CI checks are the web-side proof.)
 
 ## 2. Stack — never deviate without explicit instruction
 

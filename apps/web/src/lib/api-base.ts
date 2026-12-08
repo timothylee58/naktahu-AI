@@ -1,5 +1,5 @@
 /**
- * Absolute base URL of the FastAPI backend (Railway in production, or a
+ * Absolute base URL of the FastAPI backend (Render in production, or a
  * local dev server). Every fetch to /api/v1/* must be built as
  * `${API_BASE}/api/v1/...` — a bare relative path (`fetch('/api/v1/...')`)
  * resolves against the frontend's OWN origin (Netlify), not the backend,

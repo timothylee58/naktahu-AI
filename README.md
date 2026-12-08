@@ -125,7 +125,7 @@ A standalone crowdsourced "how busy is it right now" tool for Malaysian warungs/
                               │ SSE  /api/v1/query, /api/v1/agents/*
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                apps/api  (FastAPI, Railway)                     │
+│                apps/api  (FastAPI, Render)                      │
 │                                                                 │
 │   Core RAG pipeline (LangGraph):                                │
 │   ┌────────┐   ┌───────┐   ┌────────┐   ┌─────────┐   ┌────────┐│
@@ -205,8 +205,8 @@ naktahu-AI/
 │   ├── web/                    — Next.js 15 App Router frontend (Netlify)
 │   │   └── src/app/            — chat, agents, career, developer, pricing,
 │   │                              history, warung-watch, auth, about, faq, privacy
-│   └── api/                    — FastAPI backend (Railway)
-│       ├── main.py             — the FastAPI app (tests and Railway both use it)
+│   └── api/                    — FastAPI backend (Render)
+│       ├── main.py             — the FastAPI app (tests and production both use it)
 │       ├── app/main.py         — alias so `uvicorn app.main:app` keeps working
 │       ├── app/agents/         — core RAG pipeline + vertical agent packages
 │       ├── app/orchestration/  — agent registry, routing, circuit breakers
@@ -230,7 +230,7 @@ naktahu-AI/
 │   └── docker-compose.yml
 └── .github/workflows/
     ├── ci.yml                 — typecheck, pytest, and an eval-quality gate on PRs
-    ├── deploy.yml             — Netlify deploy on push to main (apps/api deploys via Railway's own GitHub build hook, not this workflow)
+    ├── deploy.yml             — Netlify deploy on push to main (apps/api deploys via Render, not this workflow)
     ├── deadline-monitor.yml   — nightly deadline-alert run, on a GitHub runner (not Railway cron — see the workflow's own comment for why)
     ├── ingest-sources.yml     — weekly document-ingestion run against scripts/sources.py's registered sources
     ├── lighthouse.yml         — Lighthouse CI (PWA score gate)
@@ -344,7 +344,7 @@ Most are validated via `apps/api/core/config.py`'s `Settings` object — but not
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `ci.yml` | PR to `main`, push to `main`/`claude/**` | TypeScript typecheck, Next.js build, pytest, and an automated eval-quality gate (faithfulness + temporal-accuracy scoring) that blocks deploy on regression |
-| `deploy.yml` | Push to `main` | Deploys `apps/web` to Netlify. `apps/api` deploys via Railway's own build hook. |
+| `deploy.yml` | Push to `main` | Deploys `apps/web` to Netlify. `apps/api` deploys via Render. |
 | `deadline-monitor.yml` | Daily 18:00 UTC (02:00 MYT), manual dispatch | Runs the Deadline Monitor agent directly on a GitHub runner |
 | `ingest-sources.yml` | Weekly, Sunday 20:00 UTC, manual dispatch | Runs `scripts/ingest_feed.py` against every registered source in `scripts/sources.py` except those marked `known_broken`. Dry-run unless dispatched with `write_mode=live`; ends with a per-source recap table |
 | `ingest-budget-2027.yml` | Daily 12:00 UTC on 9–16 October, manual dispatch | Ingests the Budget 2027 documents from official MOF URLs once published (dry-run unless `write_mode=live`) |
