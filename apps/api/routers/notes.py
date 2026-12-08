@@ -108,6 +108,9 @@ class Note(BaseModel):
 
 class NoteList(BaseModel):
     notes: list[NoteSummary]
+    has_more: bool
+    offset: int
+    limit: int
 
 
 def _supabase_or_503(request: Request) -> Any:
@@ -211,9 +214,18 @@ async def list_notes(
         )
     if tag and tag.strip():
         builder = builder.contains("tags", [" ".join(tag.split()).lower()])
-    builder = builder.order("updated_at", desc=True).range(offset, offset + limit - 1)
+    # Fetch one extra row so has_more does not require a separate count query.
+    builder = builder.order("updated_at", desc=True).range(offset, offset + limit)
     res = await _run(builder, "list")
-    return NoteList(notes=[_to_summary(r) for r in (getattr(res, "data", None) or [])])
+    rows = getattr(res, "data", None) or []
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    return NoteList(
+        notes=[_to_summary(r) for r in page],
+        has_more=has_more,
+        offset=offset,
+        limit=limit,
+    )
 
 
 @router.get("/{note_id}", response_model=Note)

@@ -109,9 +109,29 @@ def test_list_is_owner_scoped_and_returns_snippets_not_bodies(client):
     chain.order.return_value.range.return_value.execute.return_value = MagicMock(data=[long])
     r = c.get("/api/v1/notes", headers=_auth("user-a"))
     assert r.status_code == 200
-    n = r.json()["notes"][0]
+    body = r.json()
+    n = body["notes"][0]
     assert len(n["snippet"]) <= 160 and "body" not in n and n["from_answer"] is True
+    assert body["has_more"] is False and body["offset"] == 0 and body["limit"] == 50
     table.select.return_value.eq.assert_called_with("user_id", "user-a")
+
+
+def test_list_pagination_has_more_and_offset(client):
+    c, table = client
+    chain = table.select.return_value.eq.return_value
+    rows = [{**ROW, "id": f"id-{i}", "title": f"n-{i}"} for i in range(51)]
+    chain.order.return_value.range.return_value.execute.return_value = MagicMock(data=rows)
+    r = c.get("/api/v1/notes?limit=50&offset=0", headers=_auth())
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["notes"]) == 50 and body["has_more"] is True
+    chain.order.return_value.range.assert_called_with(0, 50)
+
+    chain.order.return_value.range.return_value.execute.return_value = MagicMock(data=rows[:10])
+    r2 = c.get("/api/v1/notes?limit=50&offset=50", headers=_auth())
+    body2 = r2.json()
+    assert len(body2["notes"]) == 10 and body2["has_more"] is False and body2["offset"] == 50
+    chain.order.return_value.range.assert_called_with(50, 100)
 
 
 def test_search_and_tag_filters_are_applied(client):
