@@ -3,6 +3,7 @@ import { fetchWithAuth } from '@/lib/auth-headers';
 import { API_BASE } from '@/lib/api-base';
 
 const NOTES_URL = `${API_BASE}/api/v1/notes`;
+export const NOTES_PAGE_SIZE = 50;
 
 export interface NoteSourceCitation {
   title: string;
@@ -35,6 +36,13 @@ export interface Note {
   updated_at: string;
 }
 
+export interface NoteListPage {
+  notes: NoteSummary[];
+  has_more: boolean;
+  offset: number;
+  limit: number;
+}
+
 export class NotesError extends Error {
   constructor(
     public readonly status: number,
@@ -52,14 +60,16 @@ async function check(res: Response): Promise<Response> {
 
 export async function listNotes(
   supabase: SupabaseClient,
-  opts: { q?: string; tag?: string } = {},
-): Promise<NoteSummary[]> {
+  opts: { q?: string; tag?: string; limit?: number; offset?: number } = {},
+): Promise<NoteListPage> {
   const params = new URLSearchParams();
   if (opts.q?.trim()) params.set('q', opts.q.trim().slice(0, 200));
   if (opts.tag?.trim()) params.set('tag', opts.tag.trim().slice(0, 40));
+  params.set('limit', String(opts.limit ?? NOTES_PAGE_SIZE));
+  params.set('offset', String(opts.offset ?? 0));
   const qs = params.toString();
-  const res = await check(await fetchWithAuth(supabase, qs ? `${NOTES_URL}?${qs}` : NOTES_URL));
-  return ((await res.json()) as { notes: NoteSummary[] }).notes;
+  const res = await check(await fetchWithAuth(supabase, `${NOTES_URL}?${qs}`));
+  return (await res.json()) as NoteListPage;
 }
 
 export async function getNote(supabase: SupabaseClient, id: string): Promise<Note> {

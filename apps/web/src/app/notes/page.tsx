@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
@@ -17,6 +17,7 @@ import {
   deleteNote,
   getNote,
   listNotes,
+  NOTES_PAGE_SIZE,
   NotesError,
   parseTags,
   updateNote,
@@ -33,11 +34,15 @@ export default function NotesPage() {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const { supabase, user, accessToken, ready } = useSupabaseSession();
+  const userIdRef = useRef<string | undefined>(user?.id);
+  userIdRef.current = user?.id;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState('');
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -47,14 +52,49 @@ export default function NotesPage() {
 
   const reload = useCallback(async () => {
     try {
-      setNotes(await listNotes(supabase, { q: query, tag }));
+      const page = await listNotes(supabase, { q: query, tag, offset: 0, limit: NOTES_PAGE_SIZE });
+      setNotes(page.notes);
+      setHasMore(page.has_more);
       setError(null);
     } catch {
       setError(t('notes.error_load'));
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, [supabase, query, tag, t]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await listNotes(supabase, {
+        q: query,
+        tag,
+        offset: notes.length,
+        limit: NOTES_PAGE_SIZE,
+      });
+      setNotes((prev) => [...prev, ...page.notes]);
+      setHasMore(page.has_more);
+      setError(null);
+    } catch {
+      setError(t('notes.error_load'));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [supabase, query, tag, notes.length, hasMore, loadingMore, t]);
+
+  // Clear cached notes when the signed-in user changes so nothing leaks across accounts.
+  useEffect(() => {
+    setNotes([]);
+    setHasMore(false);
+    setEditing(null);
+    setQuery('');
+    setTag('');
+    setConfirmDelete(false);
+    setError(null);
+    setLoading(true);
+  }, [user?.id]);
 
   // Debounced so typing in the search box doesn't fire a request per keystroke.
   useEffect(() => {
@@ -67,12 +107,15 @@ export default function NotesPage() {
   }, [ready, user, reload]);
 
   const open = async (id: string) => {
+    const openedFor = userIdRef.current;
     setError(null);
     setConfirmDelete(false);
     try {
       const n = await getNote(supabase, id);
+      if (userIdRef.current !== openedFor) return;
       setEditing({ id: n.id, title: n.title, body: n.body, tags: n.tags.join(', '), source: n.source });
     } catch {
+      if (userIdRef.current !== openedFor) return;
       setError(t('notes.error_load'));
     }
   };
@@ -182,46 +225,60 @@ export default function NotesPage() {
                 ) : notes.length === 0 ? (
                   <p className={`text-sm py-6 ${muted}`}>{query || tag ? t('notes.no_results') : t('notes.empty')}</p>
                 ) : (
-                  <ul className="flex flex-col gap-2">
-                    {notes.map((n) => (
-                      <li key={n.id}>
-                        <button
-                          type="button"
-                          onClick={() => void open(n.id)}
-                          aria-current={editing?.id === n.id}
-                          className={`w-full text-left rounded-xl border px-3 py-2 transition-colors ${
-                            editing?.id === n.id
-                              ? 'border-nk-official/50 bg-nk-official/10'
-                              : isDark
-                                ? 'border-white/10 hover:bg-white/5'
-                                : 'border-zinc-200 bg-white hover:bg-zinc-50'
-                          }`}
-                        >
-                          <span className="block text-sm font-medium line-clamp-1">{n.title}</span>
-                          {n.snippet && <span className={`block text-xs line-clamp-2 ${muted}`}>{n.snippet}</span>}
-                          <span className="mt-1 flex flex-wrap gap-1">
-                            {n.from_answer && (
-                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-nk-official/10 text-nk-official-dim dark:text-nk-official">
-                                {t('notes.from_answer')}
-                              </span>
-                            )}
-                            {n.tags.map((tg) => (
-                              <span
-                                key={tg}
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => { e.stopPropagation(); setTag(tg); }}
-                                onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setTag(tg); } }}
-                                className={`text-[10px] px-1.5 py-0.5 rounded border ${isDark ? 'border-white/10' : 'border-zinc-200'}`}
-                              >
-                                #{tg}
-                              </span>
-                            ))}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="flex flex-col gap-2">
+                      {notes.map((n) => (
+                        <li key={n.id}>
+                          <button
+                            type="button"
+                            onClick={() => void open(n.id)}
+                            aria-current={editing?.id === n.id}
+                            className={`w-full text-left rounded-xl border px-3 py-2 transition-colors ${
+                              editing?.id === n.id
+                                ? 'border-nk-official/50 bg-nk-official/10'
+                                : isDark
+                                  ? 'border-white/10 hover:bg-white/5'
+                                  : 'border-zinc-200 bg-white hover:bg-zinc-50'
+                            }`}
+                          >
+                            <span className="block text-sm font-medium line-clamp-1">{n.title}</span>
+                            {n.snippet && <span className={`block text-xs line-clamp-2 ${muted}`}>{n.snippet}</span>}
+                            <span className="mt-1 flex flex-wrap gap-1">
+                              {n.from_answer && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-nk-official/10 text-nk-official-dim dark:text-nk-official">
+                                  {t('notes.from_answer')}
+                                </span>
+                              )}
+                              {n.tags.map((tg) => (
+                                <span
+                                  key={tg}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={(e) => { e.stopPropagation(); setTag(tg); }}
+                                  onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setTag(tg); } }}
+                                  className={`text-[10px] px-1.5 py-0.5 rounded border ${isDark ? 'border-white/10' : 'border-zinc-200'}`}
+                                >
+                                  #{tg}
+                                </span>
+                              ))}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {hasMore && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="self-center mt-1"
+                        disabled={loadingMore}
+                        onClick={() => void loadMore()}
+                      >
+                        {loadingMore ? t('notes.loading_more') : t('notes.load_more')}
+                      </Button>
+                    )}
+                  </>
                 )}
               </section>
 
