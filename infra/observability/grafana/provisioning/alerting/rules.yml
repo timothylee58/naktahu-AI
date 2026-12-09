@@ -2,31 +2,30 @@
 # service — Grafana OSS's built-in alerting evaluates and routes these
 # itself). Each rule fires the instant its condition holds; nothing here
 # NOTIFIES anyone until a contact point is set up in Grafana's Alerting UI
-# (Alerting -> Contact points) with a real destination — see
-# ../../README.md's "not yet wired to notify anyone" section for why that
-# step needs the user (SMTP creds or a webhook URL this repo has neither
-# of) and can't be provisioned here.
+# (Alerting -> Contact points) with a real destination — see ../../README.md.
+#
+# PromQL windows use [1h] because production metrics are pushed every ~20m
+# from GitHub Actions (see infra/observability/push_metrics/), not scraped.
 apiVersion: 1
 
 groups:
   - orgId: 1
     name: naktahu-alerts
     folder: NakTahu
-    interval: 1m
+    interval: 5m
     rules:
-      # ILMU degraded: Claude fallback running more than ~1 request every
-      # 10s sustained for 5 minutes. Threshold picked conservatively for
-      # this project's current low traffic (tens of requests/day) — revisit
-      # once real volume data exists.
+      # ILMU degraded: Claude fallback running more than ~0.1 req/s averaged
+      # over the last hour (sparse push samples). Threshold picked conservatively
+      # for low traffic — revisit once volume grows.
       - uid: naktahu-provider-fallback-high
         title: ILMU fallback rate high
         condition: C
         data:
           - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
+            relativeTimeRange: { from: 3600, to: 0 }
             datasourceUid: prometheus
             model:
-              expr: rate(naktahu_provider_fallback_total[5m])
+              expr: rate(naktahu_provider_fallback_total[1h])
               instant: true
               refId: A
           - refId: C
@@ -42,11 +41,11 @@ groups:
                   reducer: { type: last, params: [] }
         noDataState: OK
         execErrState: Alerting
-        for: 5m
+        for: 40m
         labels:
           severity: warning
         annotations:
-          summary: "Claude fallback is running >0.1 req/s over 5m — ILMU is likely degraded. Check ILMU_API_KEY / ILMU_BASE_URL health before assuming normal fallback traffic."
+          summary: "Claude fallback is running >0.1 req/s (1h rate) — ILMU is likely degraded. Check ILMU_API_KEY / ILMU_BASE_URL health before assuming normal fallback traffic."
 
       # Any breaker open (1) or half-open (2) means requests to that
       # provider are being short-circuited right now.
@@ -55,7 +54,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange: { from: 60, to: 0 }
+            relativeTimeRange: { from: 3600, to: 0 }
             datasourceUid: prometheus
             model:
               expr: max(naktahu_circuit_breaker_state)
@@ -74,25 +73,22 @@ groups:
                   reducer: { type: last, params: [] }
         noDataState: OK
         execErrState: Alerting
-        for: 2m
+        for: 40m
         labels:
           severity: critical
         annotations:
-          summary: "A circuit breaker has been open or half-open for 2+ minutes — a provider is failing enough that calls are being rejected without attempt."
+          summary: "A circuit breaker has been open or half-open for 40+ minutes — a provider is failing enough that calls are being rejected without attempt."
 
-      # 0.6 is not an arbitrary number — it's analyst_node's own
-      # needs_clarification threshold (CLAUDE.md hard rule: confidence < 0.6
-      # sets needs_clarification). This alert fires exactly when that
-      # degraded-experience gate is being hit at volume, not before.
+      # 0.6 matches analyst_node's needs_clarification threshold (CLAUDE.md).
       - uid: naktahu-retrieval-confidence-degraded
         title: Retrieval confidence degraded
         condition: C
         data:
           - refId: A
-            relativeTimeRange: { from: 900, to: 0 }
+            relativeTimeRange: { from: 3600, to: 0 }
             datasourceUid: prometheus
             model:
-              expr: histogram_quantile(0.5, sum(rate(naktahu_retrieval_score_bucket[15m])) by (le))
+              expr: histogram_quantile(0.5, sum(rate(naktahu_retrieval_score_bucket[1h])) by (le))
               instant: true
               refId: A
           - refId: C
@@ -108,8 +104,8 @@ groups:
                   reducer: { type: last, params: [] }
         noDataState: OK
         execErrState: Alerting
-        for: 10m
+        for: 40m
         labels:
           severity: warning
         annotations:
-          summary: "Median retrieval confidence has been below 0.6 for 10+ minutes — matches analyst_node's needs_clarification gate, so real users are hitting the degraded-confidence path at volume."
+          summary: "Median retrieval confidence has been below 0.6 for 40+ minutes — matches analyst_node's needs_clarification gate, so real users are hitting the degraded-confidence path at volume."

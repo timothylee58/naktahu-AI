@@ -1,93 +1,98 @@
-# Observability stack — self-hosted Prometheus + Grafana on Railway
+# Observability — Grafana Cloud (hosted) + optional local Prometheus/Grafana
 
-Two Railway services, deployed from this directory, that make the metrics
-already emitted at `GET /metrics` (`apps/api/app/core/prometheus_metrics.py`)
-queryable and alertable. Neither existed before this change — the endpoint
-was live but nothing scraped it.
+The API exposes Prometheus metrics at `GET /metrics` (also `/api/v1/metrics`),
+defined in `apps/api/app/core/prometheus_metrics.py` and served by
+`apps/api/app/routers/metrics.py`. Production observability runs on the
+**Grafana Cloud free tier** (stack `timothylee58`, https://timothylee58.grafana.net).
+The API itself runs on Render (`https://naktahu-api-sg.onrender.com`).
+
+## Grafana Cloud setup (push model)
+
+| Piece | Where |
+|---|---|
+| Prometheus datasource | built-in `grafanacloud-prom` (uid `grafanacloud-prom`) |
+| Dashboard | folder **naktahu** → "NakTahu — API overview" (uid `naktahu-overview`), JSON in `grafana/dashboards/naktahu-overview.json` |
+| Alert rules | folder **naktahu**, group `naktahu-alerts` (same queries as `grafana/provisioning/alerting/rules.yml`) |
+| Ingestion | **GitHub Actions** workflow `.github/workflows/push-metrics.yml` — `remote_write` every ~20 minutes |
+
+### Why push instead of Grafana Metrics Endpoint scrape
+
+Render's free plan sleeps the API after ~15 minutes idle. A hosted scrape job
+must wake the service on every poll; Grafana Cloud's shortest scrape interval is
+**2 minutes**, which keeps the instance awake 24/7 and burns the shared **750
+instance-hour** monthly allowance.
+
+The push workflow wakes the API only when it runs (~3 times per hour), fetches
+`/metrics` once (with retries for cold start), and `remote_write`s to Grafana
+Cloud Prometheus. Graphs are intentionally **coarse and gappy** — that is
+expected, not a sign of failure.
+
+### Repository secrets (GitHub → Settings → Secrets)
+
+| Secret | Used by |
+|---|---|
+| `METRICS_AUTH_TOKEN` | Same bearer token as on the Render API (`Authorization: Bearer …` for `/metrics`) |
+| `GRAFANA_PUSH_TOKEN` | Grafana Cloud access-policy token with metrics **write** scope |
+
+The workflow user id `3102246` is configured in the workflow file (not secret).
+Remote-write URL:
+`https://prometheus-prod-37-prod-ap-southeast-1.grafana.net/api/prom/push`.
+
+Every pushed series carries `job="naktahu-api"` and
+`instance="naktahu-api-sg.onrender.com"` so dashboards and alerts match a
+normal scrape target. Verify with `up{job="naktahu-api"}` or
+`naktahu_http_requests_total{job="naktahu-api"}` in Explore.
+
+Manual run: **Actions → Push metrics to Grafana Cloud → Run workflow**.
+
+Conversion logic and offline unit tests live in `push_metrics/`.
+
+### `/metrics` authentication
+
+`/metrics` fails closed to 401 unless the request carries
+`Authorization: Bearer <METRICS_AUTH_TOKEN>`. Set `METRICS_AUTH_TOKEN` on the
+Render service. Never commit the token.
+
+### PromQL windows
+
+Dashboard panels and alert rules in this repo use **`[1h]`** `rate()` / histogram
+windows so queries work with ~20-minute sample spacing. Do not use `[5m]` on the
+hosted dashboard — those ranges stay empty between pushes.
+
+### Alert notifications
+
+Rules evaluate on their own but notify nobody until a contact point is
+attached (Alerting → Contact points, then a notification policy for the
+`naktahu` folder or `severity` labels).
+
+If you previously created a Grafana Cloud **Metrics Endpoint** scrape job for
+this API, **disable or delete it** after the push workflow is working — running
+both defeats the purpose.
+
+## Optional: local / self-hosted setup
+
+The Docker files in this directory still work for a laptop-only Prometheus +
+Grafana stack (`docker compose`):
 
 ```
 infra/observability/
 ├── prometheus/
-│   ├── Dockerfile               FROM prom/prometheus, overrides ENTRYPOINT
-│   ├── docker-entrypoint.sh     substitutes METRICS_AUTH_TOKEN at container start
-│   └── prometheus.yml.template  scrapes @naktahu-ai over Railway private networking
+│   ├── Dockerfile
+│   ├── docker-entrypoint.sh
+│   └── prometheus.yml.template   # HTTPS scrape of Render /metrics
+├── push_metrics/                 # GitHub Actions push script + tests
 └── grafana/
-    ├── Dockerfile          FROM grafana/grafana, bakes in provisioning/ + dashboards/
-    ├── dashboards/
-    │   └── naktahu-overview.json
-    └── provisioning/
-        ├── datasources/prometheus.yml   points at the Prometheus service, private network
-        ├── dashboards/dashboard.yml     tells Grafana to load dashboards/*.json
-        └── alerting/rules.yml           3 provisioned alert rules (see below)
+    ├── Dockerfile
+    ├── dashboards/naktahu-overview.json
+    └── provisioning/             # datasource uid `prometheus`, 3 alert rules
 ```
 
-## Why two new services instead of a SaaS
+Notes for the self-hosted variant:
 
-Chosen over Grafana Cloud / Better Stack because it needs no new third-party
-account — both images are official (`prom/prometheus`, `grafana/grafana`),
-deployed the same way `apps/api` already deploys (Dockerfile + Railway
-private networking), and stay inside the existing Railway project. The
-tradeoff, stated plainly: this repo now owns two more services to patch and
-keep running, where a SaaS free tier would have owned that instead.
-
-## Networking
-
-Both services talk to each other over Railway's private network
-(`*.railway.internal`), never the public internet:
-
-- Prometheus scrapes `naktahu-ai.railway.internal:8080/metrics` — the API
-  service's actual private endpoint and port, read from its live Railway
-  config, not guessed.
-- Grafana's datasource points at `http://prometheus.railway.internal:9090`.
-- Only Grafana gets a public Railway domain, so dashboards are reachable but
-  Prometheus's raw (unauthenticated) query API is not exposed publicly.
-- `/metrics` on the API fails closed to 401 without a matching bearer token
-  (`apps/api/app/routers/metrics.py`) — Prometheus's scrape job sends one via
-  the `authorization` block in `prometheus.yml.template`, substituted from
-  the `METRICS_AUTH_TOKEN` Railway variable at container start (see below).
-  Without it, every scrape 401s and the dashboard stays empty even though
-  the alert rules' `noDataState: OK` would otherwise look quietly fine.
-- Grafana's own public domain: **must** be generated with `targetPort: 3000`.
-  Grafana listens on 3000 by default and does not read Railway's injected
-  `$PORT` the way `apps/api`'s `start.sh` does — generating the domain
-  without an explicit target port routes it to the wrong port and the
-  dashboard URL won't reach Grafana.
-
-## Alert rules — provisioned but not yet wired to notify anyone
-
-`provisioning/alerting/rules.yml` ships three rules, each named after the
-specific gap it closes (see the file's own comments for the exact PromQL and
-why that threshold):
-
-1. **ILMU fallback rate high** — `naktahu_provider_fallback_total` rate above
-   0.1 req/s for 5m. Catches ILMU degrading silently while Claude fallback
-   quietly absorbs the cost.
-2. **Circuit breaker open** — any `naktahu_circuit_breaker_state` > 0 for 2m.
-3. **Retrieval confidence degraded** — median `naktahu_retrieval_score` below
-   0.6 for 10m, the same number `analyst_node`'s own `needs_clarification`
-   gate uses, so this alert fires exactly when real users are seeing that
-   degraded experience at volume.
-
-These rules evaluate and will show as firing/pending in Grafana's Alerting UI
-on their own. They will NOT page or email anyone until a contact point is
-configured (Grafana Alerting → Contact points) with a real destination —
-email needs SMTP credentials this repo doesn't have anywhere, a Slack/Discord
-webhook needs a URL only the user can generate. That's the one manual step
-left; everything else here is live.
-
-## Manual steps for whoever deploys this
-
-1. **`METRICS_AUTH_TOKEN`** — generate one value, set it as a Railway
-   variable on BOTH the `@naktahu-ai` API service (it was previously unset
-   there too — `/metrics` 401ed unconditionally before this change, with or
-   without a scraper) and the `prometheus` service. Same value both places;
-   never committed.
-2. The Grafana admin password is set once as the Railway variable
-   `GF_SECURITY_ADMIN_PASSWORD` at service-creation time (never hardcoded
-   here, never committed) — rotate it after first login.
-3. Generate Grafana's public domain with `targetPort: 3000` explicitly (see
-   Networking above) — not the default `generate-domain` call.
-4. Configure a Grafana contact point (see Alert rules above) to make the
-   three alert rules actually notify someone.
-5. `RAILWAY_ENVIRONMENT`/`RAILWAY_PROJECT_ID`/etc. are unused by these two
-   services — they need no secrets from the API service's own variable set.
+- `prometheus.yml.template` targets `https://naktahu-api-sg.onrender.com/metrics`
+  with bearer auth substituted at container start.
+- Set `METRICS_AUTH_TOKEN` on both the API and the Prometheus container (same
+  value); never commit it.
+- Set the Grafana admin password through `GF_SECURITY_ADMIN_PASSWORD`.
+- Local provisioning uses datasource uid `prometheus`; Grafana Cloud uses
+  `grafanacloud-prom` on the live dashboard import.
