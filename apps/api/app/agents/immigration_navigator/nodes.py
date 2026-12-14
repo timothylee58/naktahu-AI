@@ -32,6 +32,12 @@ import json
 import re
 from typing import Any
 
+from app.agents.immigration_navigator.passport_fees import (
+    SOURCE_TITLE as PASSPORT_FEE_SOURCE_TITLE,
+    SOURCE_URL as PASSPORT_FEE_SOURCE_URL,
+    describe_fee,
+    passport_fee,
+)
 from app.agents.immigration_navigator.state import ImmigrationState
 from app.agents.tools import llm_complete, query_rag_findings
 
@@ -254,10 +260,13 @@ SERVICE_FIELD_SCHEMAS: dict[str, list[tuple[str, str]]] = {
         ("employer_name", "Employer name"),
         ("enquiry_reason", "What you need to check or resolve"),
     ],
+    # No MyKad or passport number on purpose: agent runs are saved to the
+    # user's history, and the official form asks for them itself. Age and
+    # validity are enough to give the exact official fee (passport_fees.py).
     "passport": [
         ("full_name", "Full name, as in MyKad/current passport"),
-        ("mykad_number", "MyKad (IC) number"),
-        ("current_passport_number", "Current passport number, if renewing"),
+        ("age", "Your age in years"),
+        ("validity", "Validity you want: 5 or 10 years"),
         ("reason", "Reason (renewal, lost/damaged, pages full)"),
     ],
     "pvip": [
@@ -400,15 +409,65 @@ async def service_output_node(state: ImmigrationState) -> dict[str, Any]:
     if portal.get("note"):
         warnings.append(portal["note"])
 
-    return {
+    checklist = [f"{p['field']}: {p['value'] or '(not provided — fill in manually)'}" for p in prefilled_reference]
+    result: dict[str, Any] = {
         "prefilled_reference": prefilled_reference,
         "portal_url": portal.get("url", ""),
         "portal_note": portal.get("name", service_type),
-        "checklist": [f"{p['field']}: {p['value'] or '(not provided — fill in manually)'}" for p in prefilled_reference],
+        "checklist": checklist,
         "warnings": warnings,
         "citations": citations,
         "status": "completed",
     }
+
+    if service_type == "passport":
+        _add_passport_fee(result, fields)
+
+    return result
+
+
+def parse_age(text: str) -> int | None:
+    """First plausible age (0-130) in a free-text answer, e.g. "I'm 34"."""
+    for m in re.finditer(r"\d{1,3}", text or ""):
+        value = int(m.group(0))
+        if 0 <= value <= 130:
+            return value
+    return None
+
+
+def parse_validity(text: str) -> int:
+    """5 or 10 from a free-text answer; anything unclear defaults to 5,
+    the validity every applicant can get."""
+    return 10 if re.search(r"\b10\b|\bten\b|sepuluh|十", text or "", re.IGNORECASE) else 5
+
+
+def _add_passport_fee(result: dict[str, Any], fields: dict[str, str]) -> None:
+    """Append the exact official fee and the no-agent notice. Deterministic
+    (passport_fees.py); an unparseable age gives a pointer to the fee table
+    instead of a guessed figure."""
+    age = parse_age(fields.get("age", ""))
+    if age is None:
+        result["checklist"].append("Official JIM fee: see the fee table on JIM's passport page (age not given).")
+    else:
+        fee = passport_fee(age, parse_validity(fields.get("validity", "")))
+        result["checklist"].extend(describe_fee(fee))
+        result["passport_fee"] = fee.to_dict()
+
+    result["warnings"].append(
+        "Lower fees apply to registered OKU cardholders, Hajj pilgrims and overseas bachelor's students under 21; JIM confirms your category."
+    )
+    result["warnings"].append(
+        "JIM charges only its official fee and has never appointed agents. If anyone asks for an extra, 'fast-track' or agent fee, it is not official."
+    )
+    if not any(c.get("url") == PASSPORT_FEE_SOURCE_URL for c in result["citations"]):
+        result["citations"].append(
+            {
+                "title": PASSPORT_FEE_SOURCE_TITLE,
+                "url": PASSPORT_FEE_SOURCE_URL,
+                "ministry": "Jabatan Imigresen",
+                "confidence": 0.9,
+            }
+        )
 
 
 # ── SPO (Sistem Pertanyaan Online) enquiry-drafting track ───────────────

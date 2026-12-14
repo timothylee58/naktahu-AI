@@ -34,6 +34,8 @@ class ImmigrationState(TypedDict, total=False):
     prefilled_reference: list[dict[str, str]]
     portal_url: str
     portal_note: str
+    # Passport track only: exact official JIM fee (passport_fees.py).
+    passport_fee: dict[str, Any]
 
     # ── SPO (Sistem Pertanyaan Online) enquiry-drafting track.
     enquiry_category: str
