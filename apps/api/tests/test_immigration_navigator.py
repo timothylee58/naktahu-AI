@@ -362,6 +362,14 @@ def test_parse_age_and_validity():
     assert parse_age("I'm 34") == 34
     assert parse_age("umur 61 tahun") == 61
     assert parse_age("no idea") is None
+    # Birth years and dates must not yield a fragment as the age.
+    assert parse_age("born 1990") is None
+    assert parse_age("1990") is None
+    assert parse_age("12/05/1990") is None
+    assert parse_age("5.3.1988") is None
+    assert parse_age("12-05-1990") is None
+    assert parse_age("I'm 200") is None
+    assert parse_age("0") == 0
     assert parse_validity("10 years") == 10
     assert parse_validity("sepuluh tahun") == 10
     assert parse_validity("5") == 5

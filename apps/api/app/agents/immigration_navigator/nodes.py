@@ -427,12 +427,17 @@ async def service_output_node(state: ImmigrationState) -> dict[str, Any]:
 
 
 def parse_age(text: str) -> int | None:
-    """First plausible age (0-130) in a free-text answer, e.g. "I'm 34"."""
-    for m in re.finditer(r"\d{1,3}", text or ""):
-        value = int(m.group(0))
-        if 0 <= value <= 130:
-            return value
-    return None
+    """Age from a free-text answer, e.g. "I'm 34". Only whole numbers count:
+    a birth year or a date ("born 1990", "12/05/1990") gives None rather than
+    a fragment of it, so no fee is quoted from a misread age."""
+    text = text or ""
+    if re.search(r"\d\s*[/.\-]\s*\d", text):
+        return None
+    numbers = re.findall(r"\d+", text)
+    if not numbers or any(len(n) > 3 for n in numbers):
+        return None
+    value = int(numbers[0])
+    return value if value <= 130 else None
 
 
 def parse_validity(text: str) -> int:
