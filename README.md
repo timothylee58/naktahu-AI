@@ -369,7 +369,11 @@ Most are validated via `apps/api/core/config.py`'s `Settings` object — but not
 | Cache | Redis |
 | Auth | Supabase Auth — plan/entitlements read from the JWT session, no separate subscriptions table |
 | Payments | Stripe (subscriptions + credit packs) and HitPay (FPX/DuitNow credit packs) |
-| Observability | Sentry, LangSmith, Prometheus metrics, structured logging |
+| Observability | Sentry, LangSmith, Prometheus metrics (`/metrics`) pushed to Grafana Cloud, structured logging |
+
+### Observability
+
+Prometheus metrics are exposed at `GET /metrics` (bearer token `METRICS_AUTH_TOKEN`) and visualised on Grafana Cloud (free tier). A GitHub Actions job pushes samples to hosted Prometheus about every 20 minutes so the Render free-tier API can sleep between runs. Dashboard JSON, alert rules, and setup steps are in [`infra/observability/README.md`](infra/observability/README.md).
 
 ---
 

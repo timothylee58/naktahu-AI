@@ -1,0 +1,65 @@
+name: Push metrics to Grafana Cloud
+
+# Pull /metrics from the Render API (cold-start tolerant) and remote_write to
+# Grafana Cloud Prometheus. Runs every 20 minutes so the free Render instance
+# can sleep between pushes (~3 samples/hour).
+
+on:
+  schedule:
+    - cron: "5/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: push-metrics-grafana
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    name: Push metrics conversion tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/observability/push_metrics
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: infra/observability/push_metrics/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  push:
+    name: Fetch and remote_write
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra/observability/push_metrics
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: infra/observability/push_metrics/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Push metrics
+        env:
+          METRICS_AUTH_TOKEN: ${{ secrets.METRICS_AUTH_TOKEN }}
+          GRAFANA_PUSH_TOKEN: ${{ secrets.GRAFANA_PUSH_TOKEN }}
+        run: python push_metrics.py

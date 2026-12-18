@@ -5,19 +5,20 @@
   "version": 1,
   "editable": true,
   "timezone": "browser",
-  "time": { "from": "now-6h", "to": "now" },
-  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "refresh": "5m",
   "tags": ["naktahu"],
   "panels": [
     {
       "id": 1,
       "type": "timeseries",
       "title": "HTTP requests by status code",
+      "description": "Samples arrive ~every 20 minutes via GitHub Actions push (not continuous scrape). rate()[1h] needs at least two points in the window.",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "sum(rate(naktahu_http_requests_total[5m])) by (status_code)",
+          "expr": "sum(rate(naktahu_http_requests_total[1h])) by (status_code)",
           "legendFormat": "{{status_code}}"
         }
       ]
@@ -31,15 +32,15 @@
       "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
       "targets": [
         {
-          "expr": "histogram_quantile(0.5, sum(rate(naktahu_http_request_duration_seconds_bucket[5m])) by (le, route))",
+          "expr": "histogram_quantile(0.5, sum(rate(naktahu_http_request_duration_seconds_bucket[1h])) by (le, route))",
           "legendFormat": "p50 {{route}}"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(naktahu_http_request_duration_seconds_bucket[5m])) by (le, route))",
+          "expr": "histogram_quantile(0.95, sum(rate(naktahu_http_request_duration_seconds_bucket[1h])) by (le, route))",
           "legendFormat": "p95 {{route}}"
         },
         {
-          "expr": "histogram_quantile(0.99, sum(rate(naktahu_http_request_duration_seconds_bucket[5m])) by (le, route))",
+          "expr": "histogram_quantile(0.99, sum(rate(naktahu_http_request_duration_seconds_bucket[1h])) by (le, route))",
           "legendFormat": "p99 {{route}}"
         }
       ]
@@ -53,7 +54,7 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "sum(rate(naktahu_rag_queries_total[5m])) by (provider)",
+          "expr": "sum(rate(naktahu_rag_queries_total[1h])) by (provider)",
           "legendFormat": "{{provider}}"
         }
       ]
@@ -67,7 +68,7 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "rate(naktahu_provider_fallback_total[5m])",
+          "expr": "rate(naktahu_provider_fallback_total[1h])",
           "legendFormat": "fallback/s"
         }
       ]
@@ -82,11 +83,11 @@
       "fieldConfig": { "defaults": { "max": 1, "min": 0 }, "overrides": [] },
       "targets": [
         {
-          "expr": "histogram_quantile(0.5, sum(rate(naktahu_retrieval_score_bucket[15m])) by (le))",
+          "expr": "histogram_quantile(0.5, sum(rate(naktahu_retrieval_score_bucket[1h])) by (le))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(naktahu_retrieval_score_bucket[15m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(naktahu_retrieval_score_bucket[1h])) by (le))",
           "legendFormat": "p95"
         }
       ]
@@ -124,7 +125,7 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "sum(rate(naktahu_agent_calls_total[5m])) by (agent_name, result)",
+          "expr": "sum(rate(naktahu_agent_calls_total[1h])) by (agent_name, result)",
           "legendFormat": "{{agent_name}} — {{result}}"
         }
       ]
@@ -138,7 +139,7 @@
       "fieldConfig": { "defaults": { "max": 1, "min": 0 }, "overrides": [] },
       "targets": [
         {
-          "expr": "histogram_quantile(0.5, sum(rate(naktahu_agent_confidence_bucket[15m])) by (le, agent_name))",
+          "expr": "histogram_quantile(0.5, sum(rate(naktahu_agent_confidence_bucket[1h])) by (le, agent_name))",
           "legendFormat": "{{agent_name}}"
         }
       ]
