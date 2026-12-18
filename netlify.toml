@@ -13,10 +13,10 @@
   package = "@netlify/plugin-nextjs"
 
 [context.production.environment]
-  NEXT_PUBLIC_API_URL = "https://naktahu-api-sg.onrender.com"
+  NEXT_PUBLIC_API_URL = "https://naktahu-api-PROJECT_NUMBER.asia-southeast1.run.app"
 
 [context.deploy-preview.environment]
-  NEXT_PUBLIC_API_URL = "https://naktahu-api-sg.onrender.com"
+  NEXT_PUBLIC_API_URL = "https://naktahu-api-PROJECT_NUMBER.asia-southeast1.run.app"
 
 # Security headers
 [[headers]]
