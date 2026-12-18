@@ -283,3 +283,95 @@ def test_immigration_navigator_still_registered_in_agent_list():
     assert res.status_code == 200
     names = {a["name"] for a in res.json()}
     assert "immigration-navigator" in names
+
+
+# ── Passport track: no ID numbers, exact official fee ─────────────────────
+
+def test_passport_track_never_asks_for_id_numbers():
+    """Agent runs are saved to user history, so the passport track must not
+    collect MyKad or passport numbers; the official form asks for them."""
+    from app.agents.immigration_navigator.nodes import SERVICE_FIELD_SCHEMAS
+    keys = [key for key, _ in SERVICE_FIELD_SCHEMAS["passport"]]
+    prompts = " ".join(prompt.lower() for _, prompt in SERVICE_FIELD_SCHEMAS["passport"])
+    assert "mykad_number" not in keys
+    assert "current_passport_number" not in keys
+    assert "ic) number" not in prompts
+    assert "passport number" not in prompts
+
+
+@pytest.mark.asyncio
+async def test_passport_output_gives_official_fee_and_no_agent_notice():
+    from app.agents.immigration_navigator.passport_fees import SOURCE_URL
+
+    state = {
+        "service_type": "passport",
+        "language": "en",
+        "service_fields": {"full_name": "Tan Ah Kow", "age": "I'm 34", "validity": "10 years", "reason": "renewal"},
+    }
+    with patch("app.agents.immigration_navigator.nodes.query_rag_findings", AsyncMock(return_value=[])):
+        result = await service_output_node(state)
+
+    assert result["passport_fee"]["amount_rm"] == 350
+    assert result["passport_fee"]["validity_years"] == 10
+    assert "Official JIM fee, 10-year passport (new or renewal): RM350" in result["checklist"]
+    assert any("never appointed agents" in w for w in result["warnings"])
+    assert any(c["url"] == SOURCE_URL for c in result["citations"])
+    assert result["portal_url"] == "https://imigresen-online.imi.gov.my/eservices/myPasport"
+
+
+@pytest.mark.asyncio
+async def test_passport_output_does_not_guess_fee_without_age():
+    state = {
+        "service_type": "passport",
+        "language": "en",
+        "service_fields": {"full_name": "Tan Ah Kow", "age": "rather not say", "validity": "5", "reason": "renewal"},
+    }
+    with patch("app.agents.immigration_navigator.nodes.query_rag_findings", AsyncMock(return_value=[])):
+        result = await service_output_node(state)
+
+    assert "passport_fee" not in result
+    assert any("age not given" in line for line in result["checklist"])
+    assert any("never appointed agents" in w for w in result["warnings"])
+
+
+@pytest.mark.asyncio
+async def test_passport_output_explains_when_validity_not_offered():
+    state = {
+        "service_type": "passport",
+        "language": "en",
+        "service_fields": {"full_name": "Ali", "age": "16", "validity": "10", "reason": "renewal"},
+    }
+    with patch("app.agents.immigration_navigator.nodes.query_rag_findings", AsyncMock(return_value=[])):
+        result = await service_output_node(state)
+
+    assert result["passport_fee"]["eligible"] is False
+    assert any("not offered" in line for line in result["checklist"])
+
+
+@pytest.mark.asyncio
+async def test_non_passport_tracks_get_no_fee():
+    state = {"service_type": "mdac", "language": "en", "service_fields": {"full_name": "Tan Ah Kow"}}
+    with patch("app.agents.immigration_navigator.nodes.query_rag_findings", AsyncMock(return_value=[])):
+        result = await service_output_node(state)
+    assert "passport_fee" not in result
+    assert not any("never appointed agents" in w for w in result["warnings"])
+
+
+def test_parse_age_and_validity():
+    from app.agents.immigration_navigator.nodes import parse_age, parse_validity
+    assert parse_age("I'm 34") == 34
+    assert parse_age("umur 61 tahun") == 61
+    assert parse_age("no idea") is None
+    # Birth years and dates must not yield a fragment as the age.
+    assert parse_age("born 1990") is None
+    assert parse_age("1990") is None
+    assert parse_age("12/05/1990") is None
+    assert parse_age("5.3.1988") is None
+    assert parse_age("12-05-1990") is None
+    assert parse_age("I'm 200") is None
+    assert parse_age("0") == 0
+    assert parse_validity("10 years") == 10
+    assert parse_validity("sepuluh tahun") == 10
+    assert parse_validity("5") == 5
+    assert parse_validity("not sure") == 5
+    assert parse_validity("100") == 5
