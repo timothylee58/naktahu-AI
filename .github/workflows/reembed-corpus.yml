@@ -1,4 +1,4 @@
-name: Re-embed corpus (ILMU bge-m3)
+name: Re-embed corpus
 
 # Fills document_chunks.embedding_v2 / madani_scheme.embedding_v2 (migration 056)
 # with ILMU-hosted bge-m3 vectors, side by side with the live OpenAI vectors.
@@ -6,8 +6,13 @@ name: Re-embed corpus (ILMU bge-m3)
 #   1. probe     — proves the model id, key and 1024-dim output. Writes nothing.
 #   2. backfill  — embeds rows missing embedding_v2 (resumable; re-run to finish).
 #   3. compare   — old-vs-new retrieval overlap + Belanjawan 2027 spot-check.
-# Then flip the API with EMBEDDING_WRITE_PROFILES / EMBEDDING_PROFILE on Railway
-# (see migration 056's header). Requires migration 056 applied first.
+# Then flip the API with EMBEDDING_WRITE_PROFILES / EMBEDDING_PROFILE on the API
+# host (see migration 056's header). Requires migration 056 applied first.
+#
+# target=openai fills the original `embedding` column instead (OpenAI
+# text-embedding-3-small, OpenAI direct), for rows ingested while only bge-m3
+# was written. Run probe, then backfill, with target=openai before setting
+# EMBEDDING_PROFILE=openai on the API host.
 
 on:
   workflow_dispatch:
@@ -20,6 +25,13 @@ on:
           - backfill
           - compare
         default: probe
+      target:
+        description: "which profile's column to fill (and compare against the other)"
+        type: choice
+        options:
+          - ilmu_bge_m3
+          - openai
+        default: ilmu_bge_m3
       table:
         description: "backfill: which table"
         type: choice
@@ -35,7 +47,7 @@ on:
 
 jobs:
   reembed:
-    name: Re-embed (${{ github.event.inputs.mode }})
+    name: Re-embed (${{ github.event.inputs.mode }}, ${{ github.event.inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 340
     defaults:
@@ -64,10 +76,11 @@ jobs:
           # goes straight to OpenAI direct (the ILMU gateway 404s on it).
           ILMU_EMBEDDING_MODEL: ""
           MODE: ${{ github.event.inputs.mode }}
+          TARGET: ${{ github.event.inputs.target }}
           TABLE: ${{ github.event.inputs.table }}
           LIMIT: ${{ github.event.inputs.limit }}
         run: |
-          args=(--mode "$MODE")
+          args=(--mode "$MODE" --target "${TARGET:-ilmu_bge_m3}")
           if [ "$MODE" = "backfill" ]; then
             args+=(--table "$TABLE")
             if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi

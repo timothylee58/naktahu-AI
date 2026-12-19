@@ -1,27 +1,32 @@
 #!/usr/bin/env python3
-"""Re-embed the corpus with ILMU-hosted bge-m3 into the side-by-side
-``embedding_v2`` column (migration 056), and compare retrieval before cutover.
+"""Fill one embedding profile's column for rows that are missing it, and
+compare the two profiles' retrieval.
 
-Never touches the live ``embedding`` column. Safe to stop and re-run: only rows
-whose ``embedding_v2`` is still NULL are processed.
+``--target ilmu_bge_m3`` (default) fills ``embedding_v2`` with ILMU-hosted
+bge-m3 (migration 056). ``--target openai`` fills the original ``embedding``
+column with OpenAI text-embedding-3-small, called on OpenAI directly, for rows
+ingested while only bge-m3 was being written. Each run writes only the target
+column, and only where it is still NULL, so it is safe to stop and re-run.
 
 Usage (from apps/api, normally via .github/workflows/reembed-corpus.yml):
 
     python -m scripts.reembed_corpus --mode probe
     python -m scripts.reembed_corpus --mode backfill --table all [--limit N] [--dry-run]
+    python -m scripts.reembed_corpus --mode backfill --target openai [--dry-run]
     python -m scripts.reembed_corpus --mode compare
 
 Modes:
   probe     Embed a few sentences with the new model and check the dimension
             and basic semantics. Writes nothing. Run this FIRST — it is the
             only thing that proves the model id / key / dimension are right.
-  backfill  Embed rows missing embedding_v2 and write them.
+  backfill  Embed rows missing the target column and write them.
   compare   Run the same queries through the current profile (hybrid_search)
             and the new one (hybrid_search_v2) and report top-5 overlap plus
             the Belanjawan 2027 results, so a human can judge quality.
 
-Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SERVICE_KEY),
-ILMU_API_KEY, ILMU_BASE_URL; compare also needs OPENAI_API_KEY.
+Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SERVICE_KEY);
+ILMU_API_KEY and ILMU_BASE_URL for the bge-m3 target; OPENAI_API_KEY for the
+openai target and for compare.
 """
 from __future__ import annotations
 
@@ -41,12 +46,20 @@ from supabase import create_client  # noqa: E402
 
 from app.agents.rag_node import embed_with_profile  # noqa: E402
 from app.services.embedding_profiles import PROFILES, EmbeddingProfile  # noqa: E402
-from app.services.llm_client import ilmu_client  # noqa: E402
+from app.services.llm_client import OPENAI_EMBEDDING_MODEL, ilmu_client, openai_client  # noqa: E402
 from app.services.madani_scheme_ingest import build_scheme_embedding_text  # noqa: E402
 from core.config import settings  # noqa: E402
 
+# Set by set_target(); the profile whose column a backfill fills and the one
+# compare checks against SOURCE.
 TARGET = PROFILES["ilmu_bge_m3"]
 SOURCE = PROFILES["openai"]
+
+
+def set_target(name: str) -> None:
+    global TARGET, SOURCE
+    TARGET = PROFILES[name]
+    SOURCE = PROFILES["openai" if name != "openai" else "ilmu_bge_m3"]
 TABLES = ("document_chunks", "madani_scheme")
 # ILMU's bge-m3 limit is 8192 tokens PER REQUEST (summed over every input in a
 # batch), not per input: a batch of 32 ordinary chunks came back as a 400 at
@@ -83,12 +96,23 @@ def _clip(text: str) -> str:
     return text[:MAX_CHARS]
 
 
-async def embed_batch(texts: list[str], profile: EmbeddingProfile = TARGET) -> list[list[float]]:
-    """One ILMU request for the whole batch; validates count and dimension.
+async def embed_batch(texts: list[str], profile: Optional[EmbeddingProfile] = None) -> list[list[float]]:
+    """One request for the whole batch; validates count and dimension.
 
-    Returns vectors in input order (OpenAI-compatible responses carry an index).
+    The openai profile goes to OpenAI directly (the ILMU gateway does not serve
+    the corpus model); bge-m3 goes to ILMU. Returns vectors in input order
+    (OpenAI-compatible responses carry an index).
     """
-    resp = await ilmu_client.embeddings.create(model=profile.ilmu_model, input=[_clip(t) for t in texts])
+    profile = profile or TARGET
+    inputs = [_clip(t) for t in texts]
+    if profile.name == "openai":
+        if openai_client is None:
+            raise ReembedError("OPENAI_API_KEY is not set; the openai target needs OpenAI direct")
+        resp = await openai_client.embeddings.create(model=OPENAI_EMBEDDING_MODEL, input=inputs)
+        model_name = OPENAI_EMBEDDING_MODEL
+    else:
+        resp = await ilmu_client.embeddings.create(model=profile.ilmu_model, input=inputs)
+        model_name = profile.ilmu_model
     data = sorted(resp.data, key=lambda d: d.index)
     if len(data) != len(texts):
         raise ReembedError(f"asked for {len(texts)} embeddings, got {len(data)}")
@@ -96,7 +120,7 @@ async def embed_batch(texts: list[str], profile: EmbeddingProfile = TARGET) -> l
     for vec in vectors:
         if len(vec) != profile.dims:
             raise ReembedError(
-                f"{profile.ilmu_model} returned {len(vec)} dims, expected {profile.dims} "
+                f"{model_name} returned {len(vec)} dims, expected {profile.dims} "
                 f"(column {profile.column} is vector({profile.dims}))"
             )
     return vectors
@@ -116,7 +140,8 @@ async def probe() -> int:
         return 1
     same = _cosine(vecs[0], vecs[1])
     different = _cosine(vecs[0], vecs[2])
-    print(f"model={TARGET.ilmu_model} dims={len(vecs[0])} (expected {TARGET.dims})")
+    model = OPENAI_EMBEDDING_MODEL if TARGET.name == "openai" else TARGET.ilmu_model
+    print(f"target={TARGET.name} model={model} dims={len(vecs[0])} (expected {TARGET.dims})")
     print(f"cosine(BM, EN same meaning) = {same:.3f}   cosine(BM, unrelated) = {different:.3f}")
     if not same > different:
         print("PROBE FAILED: translated pair is not closer than an unrelated sentence", file=sys.stderr)
@@ -132,7 +157,7 @@ def _row_text(table: str, row: dict[str, Any]) -> str:
 
 
 def _count_missing(supabase, table: str) -> int:
-    res = supabase.table(table).select("id", count="exact").is_("embedding_v2", "null").limit(1).execute()
+    res = supabase.table(table).select("id", count="exact").is_(TARGET.column, "null").limit(1).execute()
     return int(res.count or 0)
 
 
@@ -185,7 +210,7 @@ async def _write(supabase, table: str, updates: list[tuple[str, list[float]]]) -
 async def backfill_table(
     supabase, table: str, *, batch_size: int, limit: Optional[int], dry_run: bool
 ) -> dict[str, int]:
-    """Embed rows with a NULL embedding_v2, keyset-paginated so a row that
+    """Embed rows whose target column is NULL, keyset-paginated so a row that
     cannot be embedded is counted once and skipped rather than retried forever."""
     missing = _count_missing(supabase, table)
     print(f"[{table}] {missing} row(s) without {TARGET.column}")
@@ -200,7 +225,7 @@ async def backfill_table(
         if take <= 0:
             break
         res = (
-            supabase.table(table).select("*").is_("embedding_v2", "null")
+            supabase.table(table).select("*").is_(TARGET.column, "null")
             .gt("id", last_id).order("id").limit(take).execute()
         )
         rows = res.data or []
@@ -311,6 +336,7 @@ async def compare(supabase, queries: Iterable[str]) -> int:
 
 
 async def run(args: argparse.Namespace) -> int:
+    set_target(args.target)
     if args.mode == "probe":
         return await probe()
     supabase = create_client(settings.supabase_url, settings.supabase_service_key)
@@ -335,9 +361,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=["probe", "backfill", "compare"], required=True)
     parser.add_argument("--table", choices=[*TABLES, "all"], default="all")
+    parser.add_argument(
+        "--target", choices=sorted(PROFILES), default="ilmu_bge_m3",
+        help="profile whose column to fill (backfill) and to compare against the other",
+    )
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--limit", type=int, default=None, help="max rows per table (backfill)")
-    parser.add_argument("--dry-run", action="store_true", help="backfill: only count rows missing embedding_v2")
+    parser.add_argument("--dry-run", action="store_true", help="backfill: only count rows missing the target column")
     args = parser.parse_args()
     if args.batch_size < 1 or args.batch_size > 128:
         parser.error("--batch-size must be between 1 and 128")

@@ -32,7 +32,7 @@ class FakeTable:
     def __init__(self, store: "FakeSupabase", name: str) -> None:
         self.store, self.name = store, name
         self._count = False
-        self._null = False
+        self._null: str | None = None
         self._gt: str | None = None
         self._limit: int | None = None
         self._update: dict | None = None
@@ -42,8 +42,8 @@ class FakeTable:
         self._count = bool(count)
         return self
 
-    def is_(self, _col, _val):
-        self._null = True
+    def is_(self, col, _val):
+        self._null = col
         return self
 
     def gt(self, _col, value):
@@ -72,7 +72,7 @@ class FakeTable:
                 if row["id"] == self._eq:
                     row.update(self._update)
             return MagicMock(data=[])
-        matching = [r for r in rows if (not self._null or r.get("embedding_v2") is None)]
+        matching = [r for r in rows if (not self._null or r.get(self._null) is None)]
         if self._count:
             return MagicMock(count=len(matching), data=matching[:1])
         matching = [r for r in sorted(matching, key=lambda r: r["id"]) if not self._gt or r["id"] > self._gt]
@@ -217,7 +217,7 @@ async def test_backfill_madani_embeds_the_same_text_ingest_uses() -> None:
 
 @pytest.mark.asyncio
 async def test_run_backfill_refuses_when_probe_fails() -> None:
-    args = MagicMock(mode="backfill", table="all", batch_size=8, limit=None, dry_run=False)
+    args = MagicMock(mode="backfill", table="all", batch_size=8, limit=None, dry_run=False, target="ilmu_bge_m3")
     with patch.object(rc, "create_client", MagicMock()), patch.object(rc, "probe", AsyncMock(return_value=1)), \
             patch.object(rc, "backfill_table", AsyncMock()) as backfill:
         assert await rc.run(args) == 1
@@ -348,3 +348,52 @@ async def test_a_write_that_keeps_failing_is_counted_and_the_run_continues(monke
     assert stats["embedded"] == 2 and stats["failed"] == 1
     assert rows[1]["embedding_v2"] is None and rows[0]["embedding_v2"] == _VEC and rows[2]["embedding_v2"] == _VEC
     assert "WRITE FAILED" in capsys.readouterr().out
+
+
+# ── openai target ─────────────────────────────────────────────────────────
+
+@pytest.fixture
+def openai_target():
+    rc.set_target("openai")
+    yield
+    rc.set_target("ilmu_bge_m3")
+
+
+@pytest.mark.asyncio
+async def test_openai_target_embeds_via_openai_direct_not_ilmu(openai_target) -> None:
+    vec = [0.3] * 1536
+    openai = MagicMock()
+    openai.embeddings.create = AsyncMock(return_value=_resp([vec]))
+    ilmu = MagicMock()
+    ilmu.embeddings.create = AsyncMock()
+    with patch.object(rc, "openai_client", openai), patch.object(rc, "ilmu_client", ilmu):
+        assert await rc.embed_batch(["a"]) == [vec]
+    assert openai.embeddings.create.await_args.kwargs["model"] == rc.OPENAI_EMBEDDING_MODEL
+    ilmu.embeddings.create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_openai_target_checks_1536_dims_and_needs_a_key(openai_target) -> None:
+    openai = MagicMock()
+    openai.embeddings.create = AsyncMock(return_value=_resp([_VEC]))
+    with patch.object(rc, "openai_client", openai), pytest.raises(rc.ReembedError, match="1024 dims, expected 1536"):
+        await rc.embed_batch(["a"])
+    with patch.object(rc, "openai_client", None), pytest.raises(rc.ReembedError, match="OPENAI_API_KEY"):
+        await rc.embed_batch(["a"])
+
+
+@pytest.mark.asyncio
+async def test_openai_target_backfill_fills_only_embedding(openai_target) -> None:
+    vec = [0.3] * 1536
+    rows = _chunks(3, embedding=None)
+    rows[0]["embedding"] = "already-there"
+    for r in rows:
+        r["embedding_v2"] = _VEC
+    sb = FakeSupabase({"document_chunks": rows})
+    embed = AsyncMock(side_effect=lambda texts, *a, **k: [vec for _ in texts])
+    with patch.object(rc, "embed_batch", embed):
+        stats = await rc.backfill_table(sb, "document_chunks", batch_size=5, limit=None, dry_run=False)
+    assert stats["missing"] == 2 and stats["embedded"] == 2 and stats["remaining"] == 0
+    assert rows[0]["embedding"] == "already-there"
+    assert all(r["embedding"] == vec for r in rows[1:])
+    assert all(r["embedding_v2"] == _VEC for r in rows)  # the other column is untouched
