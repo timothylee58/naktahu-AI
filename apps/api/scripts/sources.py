@@ -1306,8 +1306,8 @@ BUDGET_2027_SOURCES: tuple[Source, ...] = (
 # exemption: the duty stays payable. Originally 1 Jan - 30 Jun 2026, extended on 26 Jun 2026 to
 # 31 Dec 2026. Official HASiL documents only; secondary summaries (law firms, press) are not
 # ingested because citations must be official.
-# UNVERIFIED: the URLs came from search results, not a direct fetch (this sandbox cannot reach
-# hasil.gov.my). Run check_sources, then a dry-run, and read the preview before a live ingest.
+# All four URLs returned HTTP 200 on 23 Dec 2026. The guideline and the statement were ingested
+# that day (openai embedding column only). Both FAQs are held back: see their known_broken note.
 # The programme ends 31 Dec 2026: after that, review the chunks (scripts.review_supersede) so
 # answers stop describing it as open. date_inference is "off" because the text is full of
 # instrument-date windows (2023-2025) that must not be read as validity dates.
@@ -1332,6 +1332,7 @@ PKPS_SOURCES: tuple[Source, ...] = (
         title="Soalan Lazim PKPS Duti Setem 2026 (LHDN)",
         require_host_suffix="hasil.gov.my", identity_terms=("pengakuan sukarela",),
         date_inference="off",
+        known_broken="28 Jan 2026 edition still says PKPS ends 30 Jun 2026; superseded by the 31 Dec extension. Do not ingest.",
     ),
     Source(
         name="lhdn-pkps-faq-en",
@@ -1341,6 +1342,7 @@ PKPS_SOURCES: tuple[Source, ...] = (
         title="FAQ: PKPS Stamp Duty 2026 Penalty Exemption (LHDN)",
         require_host_suffix="hasil.gov.my", identity_terms=("voluntary disclosure",),
         date_inference="off",
+        known_broken="28 Jan 2026 edition still says PKPS ends 30 Jun 2026; superseded by the 31 Dec extension. Do not ingest.",
     ),
     Source(
         name="lhdn-pkps-extension-statement",
