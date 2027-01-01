@@ -7,6 +7,7 @@ via get_stream_writer() so the SSE endpoint can receive them in real time.
 from __future__ import annotations
 
 import re
+from datetime import date, datetime, timedelta, timezone
 from typing import AsyncGenerator
 
 import structlog
@@ -105,7 +106,21 @@ _BASE_SYSTEM_PROMPT = (
 
 def _build_system_prompt(language: str) -> str:
     lang_instruction = _LANG_INSTRUCTION.get(language, _LANG_INSTRUCTION["en"])
-    return f"{lang_instruction}\n\n{_BASE_SYSTEM_PROMPT}"
+    return f"{lang_instruction}\n\n{_BASE_SYSTEM_PROMPT}\n\n{_today_instruction(_malaysia_today())}"
+
+
+def _malaysia_today() -> date:
+    # Fixed offset: Malaysia has no daylight saving, and this needs no tzdata in the image.
+    return datetime.now(timezone(timedelta(hours=8))).date()
+
+
+def _today_instruction(today: date) -> str:
+    """A source keeps saying "open until X" after X; only today's date lets the model tell."""
+    return (
+        f"Today is {today.isoformat()} (Malaysia time). If a deadline, programme or application "
+        "window in the context documents ended before today, say clearly that it has ended and "
+        "on which date. Never present it as still open, and do not assume it was extended."
+    )
 
 
 def _freshness_instruction(answer_as_of: str | None) -> str:
