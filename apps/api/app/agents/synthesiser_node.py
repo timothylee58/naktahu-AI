@@ -117,9 +117,12 @@ def _malaysia_today() -> date:
 def _today_instruction(today: date) -> str:
     """A source keeps saying "open until X" after X; only today's date lets the model tell."""
     return (
-        f"Today is {today.isoformat()} (Malaysia time). If a deadline, programme or application "
+        f"Today is {today.isoformat()} (Malaysia time). If a one-off programme or application "
         "window in the context documents ended before today, say clearly that it has ended and "
-        "on which date. Never present it as still open, and do not assume it was extended."
+        "on which date. Never present it as still open, and do not assume it was extended. For a "
+        "deadline that recurs (yearly or monthly filing and payment dates, annual intakes), a "
+        "past date only closes that cycle: say which cycle it belonged to, and do not state the "
+        "next date unless the context gives it."
     )
 
 

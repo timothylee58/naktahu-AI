@@ -16,3 +16,4 @@ def test_system_prompt_states_today(monkeypatch: pytest.MonkeyPatch, language: s
 
     assert "Today is 2027-01-01" in prompt
     assert "has ended" in prompt
+    assert "only closes that cycle" in prompt
